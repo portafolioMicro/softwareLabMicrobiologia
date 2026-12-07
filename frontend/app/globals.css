@@ -158,13 +158,13 @@
   }
 }
 
-::-webkit-scrollbar {
+*:not(.scroll-visible)::-webkit-scrollbar {
   display: none;
 }
 
 /* Material Symbols (íconos tipo "biotech", "verified", etc.) */
 .material-symbols-outlined {
-  font-family: "Material Symbols Outlined";
+  font-family: "Material Symbols Outlined Variable";
   font-weight: normal;
   font-style: normal;
   line-height: 1;
@@ -212,4 +212,40 @@
 }
 .hoja-conteos {
   page: acta;
+}
+
+/* Marca de agua del informe F-12: en pantalla queda dentro de la hoja; al imprimir se repite en cada página */
+.marca-agua {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+@media print {
+  .marca-agua {
+    position: fixed;
+  }
+}
+
+.bloque-muestra {
+  break-inside: avoid;
+}
+/* Barra de desplazamiento horizontal siempre visible en las tablas anchas */
+.scroll-visible {
+  overflow-x: auto !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: #8a94a6 #e3e7ee;
+}
+.scroll-visible::-webkit-scrollbar {
+  display: block !important;
+  height: 14px;
+  background: #e3e7ee;
+}
+.scroll-visible::-webkit-scrollbar-thumb {
+  background: #8a94a6;
+  border-radius: 8px;
 }

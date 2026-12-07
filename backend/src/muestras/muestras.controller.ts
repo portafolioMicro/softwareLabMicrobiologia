@@ -24,6 +24,7 @@ import {
   UpdateMuestraDto,
   UpdateSetDto,
   GuardarInformeDto,
+  ActualizarAnalisisDto,
 } from "./dto/muestras.dto";
 
 @Controller()
@@ -41,6 +42,7 @@ export class MuestrasController {
   getSet(@Param("id", ParseIntPipe) id: number) {
     return this.muestras.getSet(id);
   }
+
 
   @Post("sets")
   createSet(@Body() dto: CreateSetDto, @Req() req: Request) {
@@ -89,8 +91,8 @@ export class MuestrasController {
     @Body() dto: GuardarResultadosDto,
     @Req() req: Request,
   ) {
-    const usuario = req.user as { id_usuario: number };
-    return this.muestras.guardarResultados(id, dto, usuario.id_usuario);
+    const usuario = req.user as { id_usuario: number; rol: string };
+    return this.muestras.guardarResultados(id, dto, usuario.id_usuario, usuario.rol);
   }
 
     /* Informe */
@@ -129,5 +131,16 @@ export class MuestrasController {
   @Get("resumen")
   resumen() {
     return this.muestras.resumen();
+    
+  }
+
+    @Put("muestras/:id/analisis")
+  actualizarAnalisis(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: ActualizarAnalisisDto,
+    @Req() req: Request,
+  ) {
+    const usuario = req.user as { rol: string };
+    return this.muestras.actualizarAnalisis(id, dto.analisis_ids, usuario.rol);
   }
 }

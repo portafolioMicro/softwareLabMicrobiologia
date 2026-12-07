@@ -66,3 +66,10 @@ export class CambiarPasswordDto {
   @MaxLength(72)
   nueva: string;
 }
+
+export class GuardarFirmaDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(700000, { message: "La imagen de la firma es muy grande" })
+  firma?: string | null;
+}

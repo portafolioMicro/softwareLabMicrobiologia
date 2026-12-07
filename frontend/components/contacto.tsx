@@ -1,4 +1,5 @@
 import { Icon } from "./icon";
+import { Redes } from "./redes";
 import { contactInfo } from "@/lib/site-data";
 
 export function Contacto() {
@@ -149,12 +150,7 @@ export function Contacto() {
             <span className="font-semibold text-on-surface">
               Redes Oficiales:
             </span>
-            <span className="bg-surface-container-lowest px-2 py-1 rounded text-primary font-bold">
-              @unilibrepereira
-            </span>
-            <span className="bg-surface-container-lowest px-2 py-1 rounded text-primary font-bold">
-              @labmicrobiologiaulp
-            </span>
+            <Redes />
           </div>
         </div>
       </div>

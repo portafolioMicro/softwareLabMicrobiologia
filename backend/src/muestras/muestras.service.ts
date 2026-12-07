@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from "@nestjs/common";
 import { EstadoSet, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -44,6 +45,17 @@ export class MuestrasService {
               OR: [
                 { codigo_set: { contains: q, mode: "insensitive" } },
                 { cliente: { nombre_empresa: { contains: q, mode: "insensitive" } } },
+                {
+                  muestras: {
+                    some: {
+                      OR: [
+                        { codigo_muestra: { contains: q, mode: "insensitive" } },
+                        { nombre_muestra: { contains: q, mode: "insensitive" } },
+                        { numero_informe: { contains: q } },
+                      ],
+                    },
+                  },
+                },
               ],
             }
           : {}),
@@ -174,6 +186,7 @@ export class MuestrasService {
               codigo_muestra,
               nombre_muestra: dto.nombre_muestra,
               proveedor_manipulador: dto.proveedor_manipulador,
+              responsable_encargado: dto.responsable_encargado,
               cantidad: dto.cantidad,
               tipo_matriz: dto.tipo_matriz,
               punto_muestreo: dto.punto_muestreo,
@@ -187,7 +200,16 @@ export class MuestrasService {
             },
           });
 
-          const aplicables = norma.analisis.filter((na) => na.analisis.activo);
+          let aplicables = norma.analisis.filter((na) => na.analisis.activo);
+          if (dto.analisis_ids) {
+            if (dto.analisis_ids.length === 0) throw new BadRequestException("Elige al menos un análisis");
+            const validos = new Set(aplicables.map((na) => na.id_analisis));
+            if (dto.analisis_ids.some((i) => !validos.has(i))) {
+              throw new BadRequestException("Hay análisis que no pertenecen a la norma elegida");
+            }
+            const elegidos = new Set(dto.analisis_ids);
+            aplicables = aplicables.filter((na) => elegidos.has(na.id_analisis));
+          }
           await tx.muestra_Analisis_Resultado.createMany({
             data: aplicables.map((na) => ({
               id_muestra: muestra.id_muestra,
@@ -239,6 +261,23 @@ export class MuestrasService {
   }
 
   async deleteMuestra(id: number) {
+    const m = await this.prisma.muestra.findUnique({
+      where: { id_muestra: id },
+      select: {
+        codigo_muestra: true,
+        numero_informe: true,
+        resultados: { where: { resultado_final: { not: null } }, select: { id_resultado: true } },
+      },
+    });
+    if (!m) throw new NotFoundException("Muestra no encontrada");
+    if (m.numero_informe) {
+      throw new ConflictException(`La muestra ${m.codigo_muestra} ya tiene el informe No. ${m.numero_informe}: no se puede eliminar`);
+    }
+    if (m.resultados.length > 0) {
+      throw new ConflictException(
+        `La muestra ${m.codigo_muestra} ya tiene resultados cargados: no se puede eliminar. Si fue un error, bórralos primero en Resultados`,
+      );
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.muestra_Analisis_Resultado.deleteMany({ where: { id_muestra: id } });
@@ -255,7 +294,22 @@ export class MuestrasService {
     const muestra = await this.prisma.muestra.findUnique({
       where: { id_muestra: id },
       include: {
-        norma: { select: { id_norma: true, nombre_norma: true } },
+        norma: {
+          select: {
+            id_norma: true,
+            nombre_norma: true,
+            analisis: {
+              where: { analisis: { activo: true } },
+              select: {
+                id_analisis: true,
+                tecnica_defecto: true,
+                valor_referencia_defecto: true,
+                analisis: { select: { nombre_analisis: true } },
+              },
+              orderBy: { analisis: { nombre_analisis: "asc" } },
+            },
+          },
+        },
         set: {
           select: {
             id_set_muestra: true,
@@ -276,12 +330,89 @@ export class MuestrasService {
     return muestra;
   }
 
-  async guardarResultados(id: number, dto: GuardarResultadosDto, idUsuario: number) {
+    /** Deja en la muestra exactamente los análisis marcados (los nuevos se crean con la técnica y el límite de la norma). */
+  async actualizarAnalisis(id: number, ids: number[], rol: string) {
+    if (ids.length === 0) throw new BadRequestException("Deja al menos un análisis marcado");
+
     const muestra = await this.prisma.muestra.findUnique({
       where: { id_muestra: id },
-      select: { id_set_muestra: true, resultados: { select: { id_resultado: true } } },
+      select: {
+        numero_informe: true,
+        norma: {
+          select: {
+            nombre_norma: true,
+            analisis: {
+              where: { analisis: { activo: true } },
+              select: { id_analisis: true, tecnica_defecto: true, valor_referencia_defecto: true },
+            },
+          },
+        },
+        resultados: {
+          select: {
+            id_resultado: true,
+            id_analisis: true,
+            resultado_final: true,
+            analisis: { select: { nombre_analisis: true } },
+          },
+        },
+      },
     });
     if (!muestra) throw new NotFoundException("Muestra no encontrada");
+    if (muestra.numero_informe && rol !== "Administrador") {
+      throw new ForbiddenException("El informe ya fue emitido: solo el Administrador puede cambiar los análisis");
+    }
+
+    const deLaNorma = muestra.norma.analisis;
+    const permitidos = new Set([...deLaNorma.map((n) => n.id_analisis), ...muestra.resultados.map((r) => r.id_analisis)]);
+    if (ids.some((i) => !permitidos.has(i))) {
+      throw new BadRequestException("Hay análisis que no pertenecen a la norma de la muestra");
+    }
+
+    const elegidos = new Set(ids);
+    const quitar = muestra.resultados.filter((r) => !elegidos.has(r.id_analisis));
+    const conResultado = quitar.filter((r) => r.resultado_final);
+    if (conResultado.length > 0) {
+      throw new ConflictException(
+        `No se puede quitar ${conResultado.map((r) => `«${r.analisis.nombre_analisis}»`).join(", ")}: ya tiene resultado. Bórralo primero (deja el campo vacío y guarda)`,
+      );
+    }
+
+    const existentes = new Set(muestra.resultados.map((r) => r.id_analisis));
+    const agregar = deLaNorma.filter((n) => elegidos.has(n.id_analisis) && !existentes.has(n.id_analisis));
+
+    await this.prisma.$transaction([
+      this.prisma.muestra_Analisis_Resultado.deleteMany({
+        where: { id_resultado: { in: quitar.map((r) => r.id_resultado) } },
+      }),
+      this.prisma.muestra_Analisis_Resultado.createMany({
+        data: agregar.map((n) => ({
+          id_muestra: id,
+          id_analisis: n.id_analisis,
+          metodo_utilizado: n.tecnica_defecto,
+          normativa_comparativa: muestra.norma.nombre_norma.slice(0, 150),
+          valor_referencia: n.valor_referencia_defecto,
+          tecnica: (n.valor_referencia_defecto ?? "").startsWith("Ausencia")
+            ? "Identificación en placa"
+            : "Recuento en placa",
+        })),
+      }),
+    ]);
+
+    return this.getResultados(id);
+  }
+
+  async guardarResultados(id: number, dto: GuardarResultadosDto, idUsuario: number, rol: string) {
+    const muestra = await this.prisma.muestra.findUnique({
+      where: { id_muestra: id },
+      select: { id_set_muestra: true, numero_informe: true, resultados: { select: { id_resultado: true } } },
+    });
+    if (!muestra) throw new NotFoundException("Muestra no encontrada");
+
+    if (muestra.numero_informe && rol !== "Administrador") {
+      throw new ForbiddenException(
+        "El informe ya fue emitido: solo el Administrador puede modificar sus resultados",
+      );
+    }
 
     const validos = new Set(muestra.resultados.map((r) => r.id_resultado));
     if (dto.resultados.some((r) => !validos.has(r.id_resultado))) {
@@ -321,8 +452,6 @@ export class MuestrasService {
     return this.getResultados(id);
   }
 
-
-
   /* ---------- Acta de toma y recepción (formato F-31) ---------- */
 
   async guardarActa(id: number, raw: unknown) {
@@ -334,6 +463,7 @@ export class MuestrasService {
     }
     return this.getSet(id);
   }
+  
 
   /** Solo guarda los campos conocidos del acta, con su tipo y largo máximo. */
   private limpiarActa(raw: unknown): Prisma.InputJsonObject {
@@ -390,8 +520,7 @@ export class MuestrasService {
     };
   }
 
-
-    /* ---------- Datos generales de la hoja de conteos (formato F-11) ---------- */
+  /* ---------- Datos generales de la hoja de conteos (formato F-11) ---------- */
 
   async guardarCondiciones(id: number, raw: unknown) {
     const condiciones = this.limpiarCondiciones(raw);
@@ -429,7 +558,7 @@ export class MuestrasService {
     };
   }
 
-    /* ---------- Resumen del panel de inicio ---------- */
+  /* ---------- Resumen del panel de inicio ---------- */
 
   async resumen() {
     const REMITIDO = "Se remite a otro laboratorio";
@@ -528,7 +657,8 @@ export class MuestrasService {
       proximos,
     };
   }
-    /* ---------- Informe (formato F-12) ---------- */
+
+  /* ---------- Informe (formato F-12) ---------- */
 
   async getInforme(id: number) {
     const muestra = await this.prisma.muestra.findUnique({
@@ -540,8 +670,9 @@ export class MuestrasService {
           include: { analisis: { select: { nombre_analisis: true } } },
           orderBy: { analisis: { nombre_analisis: "asc" } },
         },
-        usuarioElabora: { select: { id_usuario: true, nombre_completo: true, cargo: true } },
-        usuarioAutoriza: { select: { id_usuario: true, nombre_completo: true, cargo: true } },
+        usuarioElabora: { select: { id_usuario: true, nombre_completo: true, cargo: true, firma: true } },
+        usuarioAutoriza: { select: { id_usuario: true, nombre_completo: true, cargo: true, firma: true } },
+        usuarioLider: { select: { id_usuario: true, nombre_completo: true, cargo: true, firma: true } },
       },
     });
     if (!muestra) throw new NotFoundException("Muestra no encontrada");
@@ -551,7 +682,7 @@ export class MuestrasService {
   listarFirmantes() {
     return this.prisma.usuario.findMany({
       where: { activo: true },
-      select: { id_usuario: true, nombre_completo: true, cargo: true, rol: true },
+      select: { id_usuario: true, nombre_completo: true, cargo: true, rol: true, firma: true, },
       orderBy: { nombre_completo: "asc" },
     });
   }
@@ -583,6 +714,7 @@ export class MuestrasService {
                   ? (actual.id_usuario_elabora ?? idUsuario)
                   : dto.id_usuario_elabora,
               id_usuario_autoriza: dto.id_usuario_autoriza,
+              id_usuario_lider: dto.id_usuario_lider,
               fecha_emision: aFecha(dto.fecha_emision) ?? new Date(),
             },
           });
@@ -603,6 +735,7 @@ export class MuestrasService {
     });
     return this.formatearCodigo(this.mayor(filas.map((f) => f.numero_informe as string)) + 1);
   }
+
   /* ---------- Códigos (consecutivos simples, como en los formatos del laboratorio) ---------- */
 
   /** Número de servicio: 001, 002, 003... */

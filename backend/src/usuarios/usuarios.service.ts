@@ -18,6 +18,7 @@ const SELECT = {
   rol: true,
   activo: true,
   fecha_creacion: true,
+  firma: true,
 } as const;
 
 const aTexto = (v?: string | null) =>
@@ -83,6 +84,21 @@ export class UsuariosService {
           activo: dto.activo,
           ...(dto.password ? { password_hash: await bcrypt.hash(dto.password, 10) } : {}),
         },
+        select: SELECT,
+      });
+    } catch (e) {
+      this.handleError(e);
+    }
+  }
+
+    async guardarFirma(id: number, firma?: string | null) {
+    if (firma && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(firma)) {
+      throw new BadRequestException("La firma debe ser una imagen PNG o JPG");
+    }
+    try {
+      return await this.prisma.usuario.update({
+        where: { id_usuario: id },
+        data: { firma: firma || null },
         select: SELECT,
       });
     } catch (e) {

@@ -1,5 +1,5 @@
 "use client";
-
+import { FirmaUploader } from "./firma-uploader";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "./icon";
 import {
@@ -245,6 +245,7 @@ export function UsuariosManager({ yoId }: { yoId: number }) {
                 Usuario activo
               </label>
             )}
+            {editando && typeof modal === "object" && <FirmaUploader usuario={modal} onChange={cargar} />}
             <FormFooter error={formError} saving={saving} onCancel={() => setModal(null)} />
           </form>
         </Modal>

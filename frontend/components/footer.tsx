@@ -1,4 +1,6 @@
 import { Icon } from "./icon";
+import { Redes } from "./redes";
+import { socialLinks } from "@/lib/site-data";
 
 export function Footer() {
   return (
@@ -22,14 +24,7 @@ export function Footer() {
               años mediante Resolución n.° 015865 del MEN. Vigilada
               Mineducación.
             </p>
-            <div className="flex items-center gap-space-sm text-secondary pt-space-xs">
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">
-                @unilibrepereira
-              </span>
-              <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">
-                @labmicrobiologiaulp
-              </span>
-            </div>
+            <Redes className="pt-space-xs" />
           </div>
 
           <div className="flex flex-col gap-space-sm">
@@ -86,17 +81,18 @@ export function Footer() {
             estrictamente confidencial bajo políticas institucionales de
             custodia de datos analíticos.
           </p>
-          <div className="flex items-center gap-space-md font-label-sm text-label-sm text-on-surface-variant">
-            <a href="#politica-datos" className="hover:text-primary transition-colors">
-              Política de Privacidad
-            </a>
-            <a href="#cadena-custodia" className="hover:text-primary transition-colors">
-              Cadena de Custodia
-            </a>
-            <a href="#iso-17025" className="hover:text-primary transition-colors">
-              Términos de Ensayos
-            </a>
-          </div>
+          {socialLinks.privacyUrl && (
+            <div className="flex items-center gap-space-md font-label-sm text-label-sm text-on-surface-variant">
+              <a
+                href={socialLinks.privacyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-primary transition-colors"
+              >
+                Política de tratamiento de datos
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </footer>

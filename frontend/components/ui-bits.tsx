@@ -10,11 +10,16 @@ export function errorMessage(e: unknown) {
   return e instanceof Error ? e.message : "Ocurrió un error inesperado";
 }
 
-export function ErrorBox({ message }: { message: string }) {
+export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="bg-error-container text-on-error-container font-body-sm text-body-sm rounded-lg px-3 py-2 flex items-center gap-space-xs">
       <Icon name="error" className="text-lg" />
-      <span>{message}</span>
+      <span className="flex-1">{message}</span>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="font-label-md text-label-md underline font-semibold">
+          Reintentar
+        </button>
+      )}
     </div>
   );
 }

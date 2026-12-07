@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icon";
+import { FirmaImg } from "./firma-img";
 import { ErrorBox, errorMessage, inputClass } from "./ui-bits";
 import {
   getInforme,
@@ -29,11 +30,7 @@ const td = "border border-black px-1.5 py-1 align-middle";
 // "5x10^3" se muestra como 5x10³
 function Exponente({ texto }: { texto: string }) {
   const partes = texto.split(/\^(\d+)/);
-  return (
-    <>
-      {partes.map((p, i) => (i % 2 === 1 ? <sup key={i}>{p}</sup> : p))}
-    </>
-  );
+  return <>{partes.map((p, i) => (i % 2 === 1 ? <sup key={i}>{p}</sup> : p))}</>;
 }
 
 function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
@@ -45,17 +42,26 @@ function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode })
   );
 }
 
-function Firma({ titulo, firmante }: { titulo: string; firmante?: { nombre_completo: string; cargo: string | null } }) {
+function Firma({
+  titulo,
+  firmante,
+}: {
+  titulo: string;
+  firmante?: { nombre_completo: string; cargo: string | null; firma?: string | null };
+}) {
   return (
-    <td className={`${td} text-center align-bottom h-28 w-1/2`}>
+    <td className={`${td} text-center align-bottom h-32 w-1/3`}>
       <div className="font-bold">{titulo}</div>
-      <div className="mt-10">_______________________________</div>
+      <FirmaImg src={firmante?.firma} />
+      <div>_______________________________</div>
       <div className="font-bold uppercase">{firmante?.nombre_completo ?? "Nombre"}</div>
       <div>{firmante?.cargo ?? ""}</div>
       <div>Laboratorio de Prestación de Servicios</div>
     </td>
   );
 }
+
+const esLider = (f: Firmante) => /l[ií]der\s+t[eé]cnico/i.test(f.cargo ?? "");
 
 export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
   const puedeEditar = rol === "Administrador" || rol === "Analista";
@@ -65,6 +71,7 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
   const [obs, setObs] = useState("");
   const [elabora, setElabora] = useState("");
   const [autoriza, setAutoriza] = useState("");
+  const [lider, setLider] = useState("");
   const [fecha, setFecha] = useState(hoy());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -76,6 +83,7 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
     setObs(inf.observaciones_tecnicas ?? sugerirObservaciones(inf.resultados));
     setElabora(inf.usuarioElabora ? String(inf.usuarioElabora.id_usuario) : "");
     setAutoriza(inf.usuarioAutoriza ? String(inf.usuarioAutoriza.id_usuario) : "");
+    setLider(inf.usuarioLider ? String(inf.usuarioLider.id_usuario) : "");
     setFecha(inf.fecha_emision ? toDateInput(inf.fecha_emision) : hoy());
   }, []);
 
@@ -84,6 +92,11 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
       .then(([inf, f]) => {
         cargar(inf);
         setFirmantes(f);
+        // Si el informe aún no tiene líder técnico, se propone el usuario con ese cargo
+        if (!inf.usuarioLider) {
+          const propuesto = f.find(esLider);
+          if (propuesto) setLider(String(propuesto.id_usuario));
+        }
       })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
@@ -99,6 +112,7 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
         observaciones_tecnicas: obs.trim() || null,
         id_usuario_elabora: elabora ? Number(elabora) : undefined,
         id_usuario_autoriza: autoriza ? Number(autoriza) : null,
+        id_usuario_lider: lider ? Number(lider) : null,
         fecha_emision: fecha || null,
       });
       cargar(inf);
@@ -114,12 +128,22 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
   if (!d) return <ErrorBox message={error ?? "No se encontró la muestra"} />;
 
   const cliente = d.set.cliente;
-  const fElabora = firmantes.find((f) => String(f.id_usuario) === elabora) ?? d.usuarioElabora ?? undefined;
-  const fAutoriza = firmantes.find((f) => String(f.id_usuario) === autoriza) ?? d.usuarioAutoriza ?? undefined;
+  const buscar = (idSel: string, respaldo: InformeMuestra["usuarioElabora"]) =>
+    firmantes.find((f) => String(f.id_usuario) === idSel) ?? respaldo ?? undefined;
+  const fElabora = buscar(elabora, d.usuarioElabora);
+  const fAutoriza = buscar(autoriza, d.usuarioAutoriza);
+  const fLider = buscar(lider, d.usuarioLider);
   const fechas = d.resultados.map((r) => r.fecha_analisis).filter(Boolean) as string[];
   const fechaAnalisis = fechas.length ? fechas.sort()[fechas.length - 1] : null;
   const faltan = d.resultados.filter((r) => !r.resultado_final).length;
   const lineasObs = obs.split("\n").map((l) => l.trim()).filter(Boolean);
+
+  const opcionesFirmante = firmantes.map((f) => (
+    <option key={f.id_usuario} value={f.id_usuario}>
+      {f.nombre_completo}
+      {f.cargo ? ` — ${f.cargo}` : ""}
+    </option>
+  ));
 
   return (
     <div className="flex flex-col gap-space-md">
@@ -186,19 +210,23 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
               <textarea id="obs" rows={3} value={obs} onChange={(e) => setObs(e.target.value)} className={inputClass} />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm">
               <div className="flex flex-col gap-1">
                 <label htmlFor="elabora" className="font-label-md text-label-md text-on-surface font-semibold">
                   Elabora análisis
                 </label>
                 <select id="elabora" value={elabora} onChange={(e) => setElabora(e.target.value)} className={inputClass}>
                   <option value="">Yo (quien guarda)</option>
-                  {firmantes.map((f) => (
-                    <option key={f.id_usuario} value={f.id_usuario}>
-                      {f.nombre_completo}
-                      {f.cargo ? ` — ${f.cargo}` : ""}
-                    </option>
-                  ))}
+                  {opcionesFirmante}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="lider" className="font-label-md text-label-md text-on-surface font-semibold">
+                  Líder técnico
+                </label>
+                <select id="lider" value={lider} onChange={(e) => setLider(e.target.value)} className={inputClass}>
+                  <option value="">Sin definir</option>
+                  {opcionesFirmante}
                 </select>
               </div>
               <div className="flex flex-col gap-1">
@@ -207,12 +235,7 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
                 </label>
                 <select id="autoriza" value={autoriza} onChange={(e) => setAutoriza(e.target.value)} className={inputClass}>
                   <option value="">Sin definir</option>
-                  {firmantes.map((f) => (
-                    <option key={f.id_usuario} value={f.id_usuario}>
-                      {f.nombre_completo}
-                      {f.cargo ? ` — ${f.cargo}` : ""}
-                    </option>
-                  ))}
+                  {opcionesFirmante}
                 </select>
               </div>
               <div className="flex flex-col gap-1">
@@ -253,164 +276,173 @@ export function InformeView({ id, rol }: { id: number; rol: Usuario["rol"] }) {
       </div>
 
       {/* ---- Hoja del informe (formato F-12) ---- */}
-      <div className="bg-white text-black max-w-[900px] w-full mx-auto p-6 shadow-sm print:shadow-none print:p-0 print:max-w-none text-[11px] leading-snug">
-        <table className="w-full border-collapse">
-          <tbody>
-            <tr>
-              <td className={`${td} w-24 text-center`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/logo-unilibre.png" alt="Universidad Libre" className="h-16 mx-auto" />
-              </td>
-              <td className={`${td} text-center font-bold text-[13px] leading-tight`}>
-                INFORME DE RESULTADOS
-                <br />
-                LABORATORIO PRESTACIÓN DE SERVICIOS
-                <br />
-                UNIVERSIDAD LIBRE - SEDE PEREIRA
-                <br />
-                <span className="text-[15px]">INFORME No. {d.numero_informe ?? "(sin emitir)"}</span>
-              </td>
-              <td className={`${td} w-32 text-center`}>
-                <div className="font-bold">F-12</div>
-                <div>Versión 3</div>
-                <div>2026-02-15</div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <table className="w-full border-collapse mt-1">
-          <thead>
-            <tr>
-              <th colSpan={2} className={`${th} text-center`}>
-                INFORMACIÓN DEL CLIENTE
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <Dato etiqueta="No. de servicio">{d.set.codigo_set}</Dato>
-            <Dato etiqueta="Razón social">{cliente.nombre_empresa}</Dato>
-            <Dato etiqueta="NIT o CC">{cliente.nit}</Dato>
-            <Dato etiqueta="Dirección">{cliente.direccion}</Dato>
-            <Dato etiqueta="Ciudad">{cliente.ciudad}</Dato>
-            <Dato etiqueta="Nombre del solicitante">{d.set.solicitante ?? cliente.nombre_responsable}</Dato>
-            <Dato etiqueta="Teléfono/Fax">{cliente.telefono}</Dato>
-            <Dato etiqueta="Correo electrónico">{cliente.correo}</Dato>
-          </tbody>
-        </table>
-
-        <div className="grid grid-cols-2 gap-1 mt-1">
-          <table className="w-full border-collapse">
-            <thead>
-              <tr>
-                <th colSpan={2} className={`${th} text-center`}>
-                  INFORMACIÓN DE LA MUESTRA
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <Dato etiqueta="Tipo de muestra">{TIPOS_MUESTRA[d.tipo_matriz ?? ""] ?? d.tipo_matriz}</Dato>
-              <Dato etiqueta="Descripción de la muestra">{d.nombre_muestra}</Dato>
-              <Dato etiqueta="Código de la muestra">{d.codigo_muestra}</Dato>
-              <Dato etiqueta="Cantidad de muestra (g o mL)">{d.cantidad}</Dato>
-              <Dato etiqueta="Fecha de producción">{d.fecha_produccion ? formatFecha(d.fecha_produccion) : ""}</Dato>
-              <Dato etiqueta="Lote">{d.lote}</Dato>
-              <Dato etiqueta="Fecha de vencimiento">{d.fecha_vencimiento ? formatFecha(d.fecha_vencimiento) : ""}</Dato>
-            </tbody>
-          </table>
-          <table className="w-full border-collapse self-start">
-            <thead>
-              <tr>
-                <th colSpan={2} className={`${th} text-center`}>
-                  DATOS DE TOMA Y RECEPCIÓN
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <Dato etiqueta="Fecha y hora de toma">{d.set.fecha_hora_toma ? formatFechaHora(d.set.fecha_hora_toma) : ""}</Dato>
-              <Dato etiqueta="Muestra tomada por">{d.set.responsable_toma}</Dato>
-              <Dato etiqueta="Temperatura de toma">{d.temp_toma}</Dato>
-              <Dato etiqueta="Fecha y hora de recepción">
-                {d.set.fecha_hora_recepcion ? formatFechaHora(d.set.fecha_hora_recepcion) : ""}
-              </Dato>
-              <Dato etiqueta="Temperatura de recepción">{d.temp_recepcion}</Dato>
-              <Dato etiqueta="Causa del análisis">{d.set.causa_analisis}</Dato>
-              <Dato etiqueta="Fecha de análisis">{fechaAnalisis ? formatFecha(fechaAnalisis) : ""}</Dato>
-            </tbody>
-          </table>
+      <div className="relative bg-white text-black max-w-[900px] w-full mx-auto p-6 shadow-sm print:shadow-none print:p-0 print:max-w-none text-[11px] leading-snug">
+        {/* Marca de agua: se repite en cada página al imprimir */}
+        <div className="marca-agua">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-unilibre.png" alt="" className="w-[60%] max-w-[480px] opacity-[0.08]" />
         </div>
 
-        <table className="w-full border-collapse mt-1">
-          <thead>
-            <tr>
-              <th colSpan={9} className={`${th} text-center`}>
-                ANÁLISIS MICROBIOLÓGICO
-              </th>
-            </tr>
-            <tr>
-              {["PARÁMETROS", "RESULTADO", "UNIDADES", "MÉTODO", "TÉCNICA", "Uexp", "ACREDITADO", "VALOR DE REFERENCIA", "CONCEPTO"].map((h) => (
-                <th key={h} className={`${th} text-center`}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {d.resultados.length === 0 && (
+        <div className="relative z-10">
+          <table className="w-full border-collapse">
+            <tbody>
               <tr>
-                <td colSpan={9} className={`${td} text-center`}>
-                  Esta muestra no tiene análisis asignados.
+                <td className={`${td} w-24 text-center`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo-unilibre.png" alt="Universidad Libre" className="h-16 mx-auto" />
+                </td>
+                <td className={`${td} text-center font-bold text-[13px] leading-tight`}>
+                  INFORME DE RESULTADOS
+                  <br />
+                  LABORATORIO PRESTACIÓN DE SERVICIOS
+                  <br />
+                  UNIVERSIDAD LIBRE - SEDE PEREIRA
+                  <br />
+                  <span className="text-[15px]">INFORME No. {d.numero_informe ?? "(sin emitir)"}</span>
+                </td>
+                <td className={`${td} w-32 text-center`}>
+                  <div className="font-bold">F-12</div>
+                  <div>Versión 3</div>
+                  <div>2026-02-15</div>
                 </td>
               </tr>
-            )}
-            {d.resultados.map((r) => (
-              <tr key={r.id_resultado}>
-                <td className={td}>{r.analisis.nombre_analisis}</td>
-                <td className={`${td} text-center`}>{r.resultado_final ? <Exponente texto={r.resultado_final} /> : "—"}</td>
-                <td className={td}>{r.unidad_medida ?? "N.A."}</td>
-                <td className={td}>{r.metodo_utilizado ?? "N.R."}</td>
-                <td className={td}>{r.tecnica ?? "N.A."}</td>
-                <td className={`${td} text-center`}>{r.incertidumbre ?? "N.R"}</td>
-                <td className={`${td} text-center`}>{r.acreditado ? "S" : "N"}</td>
-                <td className={td}>{r.valor_referencia ?? "N.R."}</td>
-                <td className={td}>{r.concepto ?? ""}</td>
+            </tbody>
+          </table>
+
+          <table className="w-full border-collapse mt-1">
+            <thead>
+              <tr>
+                <th colSpan={2} className={`${th} text-center`}>
+                  INFORMACIÓN DEL CLIENTE
+                </th>
               </tr>
+            </thead>
+            <tbody>
+              <Dato etiqueta="No. de servicio">{d.set.codigo_set}</Dato>
+              <Dato etiqueta="Razón social">{cliente.nombre_empresa}</Dato>
+              <Dato etiqueta="NIT o CC">{cliente.nit}</Dato>
+              <Dato etiqueta="Dirección">{cliente.direccion}</Dato>
+              <Dato etiqueta="Ciudad">{cliente.ciudad}</Dato>
+              <Dato etiqueta="Nombre del solicitante">{d.set.solicitante ?? cliente.nombre_responsable}</Dato>
+              <Dato etiqueta="Teléfono/Fax">{cliente.telefono}</Dato>
+              <Dato etiqueta="Correo electrónico">{cliente.correo}</Dato>
+            </tbody>
+          </table>
+
+          <div className="grid grid-cols-2 gap-1 mt-1">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th colSpan={2} className={`${th} text-center`}>
+                    INFORMACIÓN DE LA MUESTRA
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <Dato etiqueta="Tipo de muestra">{TIPOS_MUESTRA[d.tipo_matriz ?? ""] ?? d.tipo_matriz}</Dato>
+                <Dato etiqueta="Descripción de la muestra">{d.nombre_muestra}</Dato>
+                <Dato etiqueta="Código de la muestra">{d.codigo_muestra}</Dato>
+                <Dato etiqueta="Cantidad de muestra (g o mL)">{d.cantidad}</Dato>
+                <Dato etiqueta="Fecha de producción">{d.fecha_produccion ? formatFecha(d.fecha_produccion) : ""}</Dato>
+                <Dato etiqueta="Lote">{d.lote}</Dato>
+                <Dato etiqueta="Fecha de vencimiento">{d.fecha_vencimiento ? formatFecha(d.fecha_vencimiento) : ""}</Dato>
+              </tbody>
+            </table>
+            <table className="w-full border-collapse self-start">
+              <thead>
+                <tr>
+                  <th colSpan={2} className={`${th} text-center`}>
+                    DATOS DE TOMA Y RECEPCIÓN
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <Dato etiqueta="Fecha y hora de toma">{d.set.fecha_hora_toma ? formatFechaHora(d.set.fecha_hora_toma) : ""}</Dato>
+                <Dato etiqueta="Muestra tomada por">{d.set.responsable_toma}</Dato>
+                <Dato etiqueta="Temperatura de toma">{d.temp_toma}</Dato>
+                <Dato etiqueta="Fecha y hora de recepción">
+                  {d.set.fecha_hora_recepcion ? formatFechaHora(d.set.fecha_hora_recepcion) : ""}
+                </Dato>
+                <Dato etiqueta="Temperatura de recepción">{d.temp_recepcion}</Dato>
+                <Dato etiqueta="Causa del análisis">{d.set.causa_analisis}</Dato>
+                <Dato etiqueta="Fecha de análisis">{fechaAnalisis ? formatFecha(fechaAnalisis) : ""}</Dato>
+              </tbody>
+            </table>
+          </div>
+
+          <table className="w-full border-collapse mt-1">
+            <thead>
+              <tr>
+                <th colSpan={9} className={`${th} text-center`}>
+                  ANÁLISIS MICROBIOLÓGICO
+                </th>
+              </tr>
+              <tr>
+                {["PARÁMETROS", "RESULTADO", "UNIDADES", "MÉTODO", "TÉCNICA", "Uexp", "ACREDITADO", "VALOR DE REFERENCIA", "CONCEPTO"].map((h) => (
+                  <th key={h} className={`${th} text-center`}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {d.resultados.length === 0 && (
+                <tr>
+                  <td colSpan={9} className={`${td} text-center`}>
+                    Esta muestra no tiene análisis asignados.
+                  </td>
+                </tr>
+              )}
+              {d.resultados.map((r) => (
+                <tr key={r.id_resultado}>
+                  <td className={td}>{r.analisis.nombre_analisis}</td>
+                  <td className={`${td} text-center`}>{r.resultado_final ? <Exponente texto={r.resultado_final} /> : "—"}</td>
+                  <td className={td}>{r.unidad_medida ?? "N.A."}</td>
+                  <td className={td}>{r.metodo_utilizado ?? "N.R."}</td>
+                  <td className={td}>{r.tecnica ?? "N.A."}</td>
+                  <td className={`${td} text-center`}>{r.incertidumbre ?? "N.R"}</td>
+                  <td className={`${td} text-center`}>{r.acreditado ? "S" : "N"}</td>
+                  <td className={td}>{r.valor_referencia ?? "N.R."}</td>
+                  <td className={td}>{r.concepto ?? ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="border border-black border-t-0 px-1.5 py-1">
+            <div className="font-bold">OBSERVACIONES TÉCNICAS</div>
+            {lineasObs.map((l, i) => (
+              <p key={`o${i}`}>- {l}</p>
             ))}
-          </tbody>
-        </table>
+            {OBSERVACIONES_TECNICAS_FIJAS.map((l, i) => (
+              <p key={`f${i}`}>- {l}</p>
+            ))}
+            <div className="font-bold mt-2">OBSERVACIONES GENERALES</div>
+            {OBSERVACIONES_GENERALES.map((l, i) => (
+              <p key={`g${i}`}>- {l}</p>
+            ))}
+            <div className="font-bold mt-2">ABREVIATURAS</div>
+            <p>- {ABREVIATURAS}</p>
+          </div>
 
-        <div className="border border-black border-t-0 px-1.5 py-1">
-          <div className="font-bold">OBSERVACIONES TÉCNICAS</div>
-          {lineasObs.map((l, i) => (
-            <p key={`o${i}`}>- {l}</p>
-          ))}
-          {OBSERVACIONES_TECNICAS_FIJAS.map((l, i) => (
-            <p key={`f${i}`}>- {l}</p>
-          ))}
-          <div className="font-bold mt-2">OBSERVACIONES GENERALES</div>
-          {OBSERVACIONES_GENERALES.map((l, i) => (
-            <p key={`g${i}`}>- {l}</p>
-          ))}
-          <div className="font-bold mt-2">ABREVIATURAS</div>
-          <p>- {ABREVIATURAS}</p>
+          <table className="w-full border-collapse mt-1">
+            <tbody>
+              <tr>
+                <Firma titulo="Elabora análisis" firmante={fElabora} />
+                <Firma titulo="Líder técnico" firmante={fLider} />
+                <Firma titulo="Autoriza informe" firmante={fAutoriza} />
+              </tr>
+            </tbody>
+          </table>
+
+          <div className="border border-black border-t-0 px-1.5 py-1 font-bold">FECHA DE EMISIÓN DEL INFORME: {fecha}</div>
+          <div className="border border-black border-t-0 px-1.5 py-1 text-center">
+            {PIE.map((l) => (
+              <div key={l}>{l}</div>
+            ))}
+          </div>
+          <div className="text-center mt-2 font-bold">……..FIN DEL INFORME …….</div>
         </div>
-
-        <table className="w-full border-collapse mt-1">
-          <tbody>
-            <tr>
-              <Firma titulo="Elabora análisis" firmante={fElabora} />
-              <Firma titulo="Autoriza informe" firmante={fAutoriza} />
-            </tr>
-          </tbody>
-        </table>
-
-        <div className="border border-black border-t-0 px-1.5 py-1 font-bold">FECHA DE EMISIÓN DEL INFORME: {fecha}</div>
-        <div className="border border-black border-t-0 px-1.5 py-1 text-center">
-          {PIE.map((l) => (
-            <div key={l}>{l}</div>
-          ))}
-        </div>
-        <div className="text-center mt-2 font-bold">……..FIN DEL INFORME …….</div>
       </div>
     </div>
   );

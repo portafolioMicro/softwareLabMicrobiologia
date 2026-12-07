@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Icon } from "./icon";
+import { FirmaImg } from "./firma-img";
 import { ErrorBox, Field, errorMessage, inputClass } from "./ui-bits";
-import { getSet, saveActa, type SetDetalle } from "@/lib/api";
+import { getSet, listFirmantes, saveActa, type Firmante, type SetDetalle,  } from "@/lib/api";
 import { formatFecha, formatFechaHora, toLocalInput } from "@/lib/format";
+import { firmaPorNombre } from "@/lib/firmas";
 import { NOTA_CLIENTE, NOTA_CUMPLE, NOTA_TIPOS, completarActa, type Acta, type CNC } from "@/lib/acta";
 
 const th = "border border-black px-1.5 py-1 font-bold bg-neutral-100 text-left align-middle";
@@ -14,6 +16,17 @@ const lado = "border border-black px-1 py-1 font-bold bg-neutral-100 text-center
 
 const marca = (v: boolean) => (v ? "☒" : "☐");
 const fechaOVacio = (f: string) => (f ? formatFecha(f) : "");
+const fechaLocal = (iso: string) => new Date(iso).toLocaleDateString("es-CO", { dateStyle: "medium" });
+const horaLocal = (iso: string) => new Date(iso).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+// En el formato versión 3 el tipo de muestra se marca en una de cinco casillas
+const TIPOS = [
+  { codigo: "A", etiqueta: "H2O" },
+  { codigo: "AL", etiqueta: "AL" },
+  { codigo: "MA", etiqueta: "MA" },
+  { codigo: "S", etiqueta: "S" },
+  { codigo: "AM", etiqueta: "AM" },
+];
 
 /* ---------- Piezas del formulario ---------- */
 
@@ -32,12 +45,14 @@ function Campo({
   onChange,
   tipo = "text",
   filas,
+  lista,
 }: {
   etiqueta: string;
   valor: string;
   onChange: (v: string) => void;
   tipo?: string;
   filas?: number;
+  lista?: string;
 }) {
   const id = useId();
   return (
@@ -45,7 +60,7 @@ function Campo({
       {filas ? (
         <textarea id={id} rows={filas} value={valor} onChange={(e) => onChange(e.target.value)} className={inputClass} />
       ) : (
-        <input id={id} type={tipo} value={valor} onChange={(e) => onChange(e.target.value)} className={inputClass} />
+        <input id={id} type={tipo} list={lista} value={valor} onChange={(e) => onChange(e.target.value)} className={inputClass} />
       )}
     </Field>
   );
@@ -115,6 +130,7 @@ function Bloque({ titulo, cabeceras, valores }: { titulo: string; cabeceras: str
 export function ActaView({ id }: { id: number }) {
   const [set, setSet] = useState<SetDetalle | null>(null);
   const [acta, setActa] = useState<Acta | null>(null);
+  const [firmantes, setFirmantes] = useState<Firmante[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,8 +147,11 @@ export function ActaView({ id }: { id: number }) {
   }, []);
 
   useEffect(() => {
-    getSet(id)
-      .then(aplicar)
+    Promise.all([getSet(id), listFirmantes().catch(() => [] as Firmante[])])
+      .then(([s, f]) => {
+        aplicar(s);
+        setFirmantes(f);
+      })
       .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
   }, [id, aplicar]);
@@ -171,6 +190,7 @@ export function ActaView({ id }: { id: number }) {
   const parametros = [
     ...new Set(set.muestras.flatMap((m) => (m.resultados ?? []).map((r) => r.analisis.nombre_analisis))),
   ].sort((a, b) => a.localeCompare(b, "es"));
+  const analisisARealizar = acta.parametros_observaciones.trim() || parametros.join(", ");
   const fechaRecepcion = set.fecha_hora_recepcion ? formatFecha(toLocalInput(set.fecha_hora_recepcion).slice(0, 10)) : "";
 
   return (
@@ -190,7 +210,7 @@ export function ActaView({ id }: { id: number }) {
           </h1>
           <p className="font-body-md text-body-md text-secondary">
             La fecha y hora de toma, el lugar, el responsable y la recepción se editan con el botón Editar del servicio.
-            Las muestras y los parámetros salen de las muestras registradas.
+            Las muestras y los análisis a realizar salen de las muestras registradas.
           </p>
         </div>
 
@@ -222,7 +242,7 @@ export function ActaView({ id }: { id: number }) {
               <Campo etiqueta="Acción a realizar" valor={acta.recepcion.accion} onChange={(v) => ponerEn("recepcion", "accion", v)} filas={2} />
             </Seccion>
 
-            <Seccion titulo="Registro de parámetros a analizar">
+            <Seccion titulo="Análisis a realizar">
               <div className="flex flex-wrap gap-1">
                 {parametros.length === 0 && (
                   <span className="font-body-sm text-body-sm text-secondary">Todavía no hay muestras con análisis.</span>
@@ -233,7 +253,12 @@ export function ActaView({ id }: { id: number }) {
                   </span>
                 ))}
               </div>
-              <Campo etiqueta="Observaciones" valor={acta.parametros_observaciones} onChange={(v) => poner("parametros_observaciones", v)} filas={2} />
+              <Campo
+                etiqueta="Texto personalizado (opcional: si lo escribes, reemplaza la lista automática)"
+                valor={acta.parametros_observaciones}
+                onChange={(v) => poner("parametros_observaciones", v)}
+                filas={2}
+              />
             </Seccion>
 
             <Seccion titulo="Condiciones ambientales de toma y transporte">
@@ -254,9 +279,9 @@ export function ActaView({ id }: { id: number }) {
             </Seccion>
 
             <Seccion titulo="Fecha de entrega de resultados">
-              <Campo etiqueta="Fecha de entrega de resultados" tipo="date" valor={acta.entrega.fecha_entrega} onChange={(v) => ponerEn("entrega", "fecha_entrega", v)} />
               <Campo etiqueta="Fecha de aprobación de resultados" tipo="date" valor={acta.entrega.fecha_aprobacion} onChange={(v) => ponerEn("entrega", "fecha_aprobacion", v)} />
               <Campo etiqueta="Fecha de emisión de resultados" tipo="date" valor={acta.entrega.fecha_emision} onChange={(v) => ponerEn("entrega", "fecha_emision", v)} />
+              <Campo etiqueta="Fecha de entrega de resultados" tipo="date" valor={acta.entrega.fecha_entrega} onChange={(v) => ponerEn("entrega", "fecha_entrega", v)} />
               <Campo etiqueta="Descripción de hallazgos" valor={acta.entrega.hallazgos} onChange={(v) => ponerEn("entrega", "hallazgos", v)} filas={2} />
               <Campo etiqueta="Acción a realizar" valor={acta.entrega.accion} onChange={(v) => ponerEn("entrega", "accion", v)} filas={2} />
             </Seccion>
@@ -271,10 +296,19 @@ export function ActaView({ id }: { id: number }) {
             </Seccion>
 
             <Seccion titulo="Autorizado por">
-              <Campo etiqueta="Representante Laboratorio Prestación de Servicios" valor={acta.representante_laboratorio} onChange={(v) => poner("representante_laboratorio", v)} />
-              <Campo etiqueta="Nombre de quien aprueba el servicio" valor={acta.aprueba_servicio} onChange={(v) => poner("aprueba_servicio", v)} />
+              <Campo etiqueta="Representante Laboratorio Prestación de Servicios" lista="personal" valor={acta.representante_laboratorio} onChange={(v) => poner("representante_laboratorio", v)} />
+              <Campo etiqueta="Nombre de quien aprueba el servicio" lista="personal" valor={acta.aprueba_servicio} onChange={(v) => poner("aprueba_servicio", v)} />
+              <span className="font-body-sm text-body-sm text-secondary">
+                Si el nombre coincide con un usuario que tiene firma cargada, la firma sale en el acta.
+              </span>
             </Seccion>
           </div>
+
+          <datalist id="personal">
+            {firmantes.map((f) => (
+              <option key={f.id_usuario} value={f.nombre_completo} />
+            ))}
+          </datalist>
 
           <div className="flex flex-wrap gap-space-sm">
             <button
@@ -295,7 +329,7 @@ export function ActaView({ id }: { id: number }) {
         </div>
       </div>
 
-      {/* ---- Hoja del acta (formato F-31) ---- */}
+      {/* ---- Hoja del acta (formato F-31, versión 3) ---- */}
       <div className="hoja-acta bg-white text-black w-full max-w-[1100px] mx-auto p-5 shadow-sm print:shadow-none print:p-0 print:max-w-none text-[10px] leading-snug">
         <table className="w-full border-collapse">
           <tbody>
@@ -311,8 +345,8 @@ export function ActaView({ id }: { id: number }) {
               </td>
               <td className={`${td} w-32 text-center align-middle`}>
                 <div className="font-bold">F-31</div>
-                <div>Versión 2</div>
-                <div>2026-07-01</div>
+                <div>Versión 3</div>
+                <div>2026-09-08</div>
                 <div>Página 1 de 1</div>
               </td>
             </tr>
@@ -351,9 +385,10 @@ export function ActaView({ id }: { id: number }) {
 
         <Bloque
           titulo="CONDICIONES DE TOMA DE LA MUESTRA"
-          cabeceras={["Fecha y hora de toma", "Lugar / Punto de muestreo", "Responsable de toma de muestra", "C", "NC", "Descripción de hallazgos", "Acción a realizar"]}
+          cabeceras={["Fecha toma de muestra", "Hora de toma", "Lugar / Punto de muestreo", "Responsable de muestreo", "C", "NC", "Descripción de hallazgos", "Acción a realizar"]}
           valores={[
-            set.fecha_hora_toma ? formatFechaHora(set.fecha_hora_toma) : "",
+            set.fecha_hora_toma ? fechaLocal(set.fecha_hora_toma) : "",
+            set.fecha_hora_toma ? horaLocal(set.fecha_hora_toma) : "",
             set.lugar_toma ?? "",
             set.responsable_toma ?? "",
             marca(acta.toma.cumple === "C"),
@@ -379,21 +414,39 @@ export function ActaView({ id }: { id: number }) {
         <table className="w-full border-collapse mt-1">
           <tbody>
             <tr>
-              <th rowSpan={set.muestras.length + 1} className={lado}>
+              <th rowSpan={set.muestras.length + 2} className={lado}>
                 IDENTIFICACIÓN Y CANTIDAD DE MUESTRAS POR TIPO
               </th>
-              {["Código de muestra", "Tipo de muestra", "Nombre de muestra", "Punto / Área muestreada", "Lote", "Fecha de producción", "Fecha de vencimiento", "Estado del envase", "Cantidad / Volumen tomado", "Temp. toma (°C)", "Temp. recepción (°C)", "Técnica de muestreo"].map((h) => (
-                <th key={h} className={`${th} text-center`}>
+              <th rowSpan={2} className={`${th} text-center`}>
+                Código de muestra
+              </th>
+              <th colSpan={TIPOS.length} className={`${th} text-center`}>
+                Tipo de muestra
+              </th>
+              {["Nombre de muestra", "Proveedor", "Responsable / Encargado", "Lote", "Fecha de producción", "Fecha de vencimiento", "Tipo de empaque", "Cantidad (mL / g)", "Temp. toma (°C)", "Temp. recepción (°C)", "Técnica de muestreo"].map((h) => (
+                <th key={h} rowSpan={2} className={`${th} text-center`}>
                   {h}
+                </th>
+              ))}
+            </tr>
+            <tr>
+              {TIPOS.map((t) => (
+                <th key={t.codigo} className={`${th} text-center`}>
+                  {t.etiqueta}
                 </th>
               ))}
             </tr>
             {set.muestras.map((m) => (
               <tr key={m.id_muestra}>
-                <td className={td}>{m.codigo_muestra}</td>
-                <td className={`${td} text-center`}>{m.tipo_matriz ?? "N.A."}</td>
+                <td className={`${td} text-center`}>{m.codigo_muestra}</td>
+                {TIPOS.map((t) => (
+                  <td key={t.codigo} className={`${td} text-center`}>
+                    {marca(m.tipo_matriz === t.codigo)}
+                  </td>
+                ))}
                 <td className={td}>{m.nombre_muestra}</td>
-                <td className={td}>{m.punto_muestreo ?? "N.A."}</td>
+                <td className={td}>{m.proveedor_manipulador ?? "N.A."}</td>
+                <td className={td}>{m.responsable_encargado ?? "N.A."}</td>
                 <td className={td}>{m.lote ?? "N.A."}</td>
                 <td className={td}>{m.fecha_produccion ? formatFecha(m.fecha_produccion) : "N.A."}</td>
                 <td className={td}>{m.fecha_vencimiento ? formatFecha(m.fecha_vencimiento) : "N.A."}</td>
@@ -408,11 +461,18 @@ export function ActaView({ id }: { id: number }) {
         </table>
         <div className="border border-black border-t-0 px-1.5 py-0.5 font-bold">{NOTA_TIPOS}</div>
 
-        <Bloque
-          titulo="REGISTRO DE PARÁMETROS A ANALIZAR"
-          cabeceras={["Parámetros microbiológicos", "Observaciones", "N° total de muestras"]}
-          valores={[parametros.join(", "), acta.parametros_observaciones, String(set.muestras.length)]}
-        />
+        <table className="w-full border-collapse mt-1">
+          <tbody>
+            <tr>
+              <th className={lado}>N° total de muestras</th>
+              <td className={`${td} w-24 text-center align-middle font-bold text-[13px]`}>{set.muestras.length}</td>
+              <td className={td}>
+                <div className="font-bold">ANÁLISIS A REALIZAR:</div>
+                <div>{analisisARealizar}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
         <Bloque
           titulo="CONDICIONES AMBIENTALES DE TOMA Y TRANSPORTE"
@@ -431,11 +491,11 @@ export function ActaView({ id }: { id: number }) {
 
         <Bloque
           titulo="FECHA DE ENTREGA DE RESULTADOS"
-          cabeceras={["Fecha de entrega de resultados", "Fecha de aprobación de resultados", "Fecha de emisión de resultados", "Descripción de hallazgos", "Acción a realizar"]}
+          cabeceras={["Fecha de aprobación de resultados", "Fecha de emisión de resultados", "Fecha de entrega de resultados", "Descripción de hallazgos", "Acción a realizar"]}
           valores={[
-            fechaOVacio(acta.entrega.fecha_entrega),
             fechaOVacio(acta.entrega.fecha_aprobacion),
             fechaOVacio(acta.entrega.fecha_emision),
+            fechaOVacio(acta.entrega.fecha_entrega),
             acta.entrega.hallazgos,
             acta.entrega.accion,
           ]}
@@ -461,11 +521,13 @@ export function ActaView({ id }: { id: number }) {
           <tbody>
             <tr>
               <th className={lado}>Autorizado por:</th>
-              <td className={`${td} h-16 text-center align-bottom`}>
+              <td className={`${td} h-24 text-center align-bottom`}>
+                <FirmaImg src={firmaPorNombre(acta.representante_laboratorio, firmantes)} />
                 <div>{acta.representante_laboratorio}</div>
                 <div className="font-bold">Representante Laboratorio Prestación de Servicios</div>
               </td>
-              <td className={`${td} h-16 text-center align-bottom`}>
+              <td className={`${td} h-24 text-center align-bottom`}>
+                <FirmaImg src={firmaPorNombre(acta.aprueba_servicio, firmantes)} />
                 <div>{acta.aprueba_servicio}</div>
                 <div className="font-bold">Nombre de quien aprueba el servicio</div>
               </td>

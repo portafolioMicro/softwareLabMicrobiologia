@@ -8,13 +8,14 @@ import {
   Post,
   Req,
   UseGuards,
+  Put,
 } from "@nestjs/common";
 import type { Request } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { RolesGuard } from "../auth/roles.guard";
 import { Roles } from "../auth/roles.decorator";
 import { UsuariosService } from "./usuarios.service";
-import { CambiarPasswordDto, CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuarios.dto";
+import { CambiarPasswordDto, CreateUsuarioDto, UpdateUsuarioDto, GuardarFirmaDto} from "./dto/usuarios.dto";
 
 @Controller("usuarios")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -45,5 +46,11 @@ export class UsuariosController {
   update(@Param("id", ParseIntPipe) id: number, @Body() dto: UpdateUsuarioDto, @Req() req: Request) {
     const yo = req.user as { id_usuario: number };
     return this.usuarios.update(id, dto, yo.id_usuario);
+  }
+
+    @Put(":id/firma")
+  @Roles("Administrador")
+  guardarFirma(@Param("id", ParseIntPipe) id: number, @Body() dto: GuardarFirmaDto) {
+    return this.usuarios.guardarFirma(id, dto.firma);
   }
 }

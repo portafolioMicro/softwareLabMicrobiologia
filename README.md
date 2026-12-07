@@ -78,7 +78,7 @@ npm run dev                 # http://localhost:3000
 
 - Sitio público: http://localhost:3000
 - Panel interno: http://localhost:3000/login
-- Usuario de prueba: `admin@unilibre.edu.co` / `Admin123!`
+- Usuario de prueba: El usuario administrador inicial (`admin@unilibre.edu.co`) se crea únicamente si no existe en la base de datos al ejecutar el *seed*. Su contraseña inicial se obtiene de la variable de entorno `SEED_ADMIN_PASSWORD` o se genera de forma aleatoria y se muestra una sola vez en la consola; se recomienda cambiarla tras el primer inicio de sesión.
 
 Esta cuenta existe solo para desarrollo. En un despliegue real se debe cambiar la contraseña o eliminarla.
 

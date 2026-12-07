@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "./icon";
+import Link from "next/link";
 import {
   createCliente,
   deleteCliente,
@@ -212,7 +213,11 @@ export function ClientesManager({ rol }: { rol: Usuario["rol"] }) {
               clientes.map((c) => (
                 <tr key={c.id_cliente} className="border-t border-surface-variant">
                   <td className="px-space-md py-3 whitespace-nowrap">{c.nit}</td>
-                  <td className="px-space-md py-3 font-semibold">{c.nombre_empresa}</td>
+                  <td className="px-space-md py-3 font-semibold">
+                    <Link href={`/panel/clientes/${c.id_cliente}`} className="text-primary hover:underline">
+                      {c.nombre_empresa}
+                    </Link>
+                  </td>
                   <td className="px-space-md py-3">{c.nombre_responsable}</td>
                   <td className="px-space-md py-3">{c.ciudad ?? "—"}</td>
                   <td className="px-space-md py-3 text-body-sm">

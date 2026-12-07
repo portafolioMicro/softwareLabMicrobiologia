@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./icon";
 import { ErrorBox, errorMessage } from "./ui-bits";
 import { EstadoBadge } from "./estado-badge";
-import { getResultados, saveResultados, type ResultadosMuestra, type Usuario } from "@/lib/api";
+import { getResultados, saveResultados, type ResultadosMuestra, type Usuario, saveAnalisis } from "@/lib/api";
 import { formatFechaHora, fromLocalInput, toLocalInput } from "@/lib/format";
 import { REMITIDO, TECNICAS, UNIDADES, sugerirConcepto, unidadSugerida } from "@/lib/concepto";
 
@@ -56,11 +56,16 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [seleccion, setSeleccion] = useState<number[]>([]);
+  const [sucio, setSucio] = useState(false); // hay datos de la tabla sin guardar
+  const [aplicando, setAplicando] = useState(false);
 
   const aplicar = useCallback((d: ResultadosMuestra) => {
     setDatos(d);
     setFilas(armarFilas(d));
     setLote(d.resultados.find((r) => r.lote_medios_cultivo)?.lote_medios_cultivo ?? "");
+    setSeleccion(d.resultados.map((r) => r.id_analisis));
+    setSucio(false);
   }, []);
 
   useEffect(() => {
@@ -70,7 +75,67 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
       .finally(() => setLoading(false));
   }, [id, aplicar]);
 
+  // Barra de desplazamiento propia para la tabla ancha
+  const tablaRef = useRef<HTMLDivElement>(null);
+  const [barra, setBarra] = useState({ visible: false, ancho: 100, izq: 0 });
+
+  const medir = useCallback(() => {
+    const el = tablaRef.current;
+    if (!el) return;
+    const { scrollWidth, clientWidth, scrollLeft } = el;
+    if (scrollWidth <= clientWidth + 1) {
+      setBarra({ visible: false, ancho: 100, izq: 0 });
+      return;
+    }
+    setBarra({
+      visible: true,
+      ancho: (clientWidth / scrollWidth) * 100,
+      izq: (scrollLeft / scrollWidth) * 100,
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = tablaRef.current;
+    if (!el) return;
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    window.addEventListener("resize", medir);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", medir);
+    };
+  }, [medir, datos, filas.length]);
+
+  function arrastrarBarra(e: React.PointerEvent<HTMLDivElement>) {
+    const el = tablaRef.current;
+    if (!el) return;
+    e.preventDefault();
+    const pista = e.currentTarget.parentElement as HTMLElement;
+    const inicioX = e.clientX;
+    const inicioScroll = el.scrollLeft;
+    const razon = el.scrollWidth / pista.clientWidth;
+    const mover = (ev: PointerEvent) => {
+      el.scrollLeft = inicioScroll + (ev.clientX - inicioX) * razon;
+    };
+    const soltar = () => {
+      window.removeEventListener("pointermove", mover);
+      window.removeEventListener("pointerup", soltar);
+    };
+    window.addEventListener("pointermove", mover);
+    window.addEventListener("pointerup", soltar);
+  }
+
+  function clicPista(e: React.MouseEvent<HTMLDivElement>) {
+    const el = tablaRef.current;
+    if (!el || e.target !== e.currentTarget) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    el.scrollLeft = ((e.clientX - r.left) / r.width) * el.scrollWidth - el.clientWidth / 2;
+  }
+
   function cambiar(idResultado: number, parche: Partial<Fila>) {
+    setSucio(true);
     setAviso(null);
     setFilas((prev) => prev.map((f) => (f.id_resultado === idResultado ? { ...f, ...parche } : f)));
   }
@@ -86,6 +151,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
 
   function aplicarFechaATodas() {
     if (!fechaTodas) return;
+    setSucio(true);
     setFilas((prev) => prev.map((f) => ({ ...f, fecha: fechaTodas })));
   }
 
@@ -116,13 +182,48 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
     }
   }
 
+  async function aplicarAnalisis() {
+    if (seleccion.length === 0) {
+      setError("Deja al menos un análisis marcado");
+      return;
+    }
+    if (sucio && !window.confirm("Hay datos de la tabla sin guardar y se perderán. ¿Aplicar los cambios de análisis de todos modos?")) {
+      return;
+    }
+    setAplicando(true);
+    setError(null);
+    setAviso(null);
+    try {
+      aplicar(await saveAnalisis(id, seleccion));
+      setAviso("Análisis actualizados");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setAplicando(false);
+    }
+  }
+
   if (loading) return <p className="font-body-md text-secondary">Cargando...</p>;
   if (!datos) return <ErrorBox message={error ?? "No se encontró la muestra"} />;
 
   const conResultado = filas.filter((f) => f.resultado.trim()).length;
 
+  const opciones = [
+    ...datos.norma.analisis.map((a) => ({
+      id: a.id_analisis,
+      nombre: a.analisis.nombre_analisis,
+      remitido: a.tecnica_defecto === REMITIDO,
+    })),
+    // análisis que ya están en la muestra pero ya no figuran en la norma
+    ...datos.resultados
+      .filter((r) => !datos.norma.analisis.some((a) => a.id_analisis === r.id_analisis))
+      .map((r) => ({ id: r.id_analisis, nombre: r.analisis.nombre_analisis, remitido: r.metodo_utilizado === REMITIDO })),
+  ];
+  const actuales = datos.resultados.map((r) => r.id_analisis);
+  const hayCambios = seleccion.length !== actuales.length || seleccion.some((i) => !actuales.includes(i));
+
   return (
-    <div className="flex flex-col gap-space-md">
+    <div className="flex flex-col gap-space-md w-full min-w-0 max-w-full">
       <Link
         href={`/panel/sets/${datos.set.id_set_muestra}`}
         className="font-label-lg text-label-lg text-tertiary hover:underline flex items-center gap-1 w-fit"
@@ -186,6 +287,48 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
         ))}
       </div>
 
+      {opciones.length > 0 && (
+        <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-sm">
+          <div className="flex flex-wrap items-center justify-between gap-space-sm">
+            <h2 className="font-title-md text-title-md text-on-surface font-bold">Análisis de esta muestra</h2>
+            <span className="font-body-sm text-body-sm text-secondary">
+              {seleccion.length} de {opciones.length} marcados
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
+            {opciones.map((o) => (
+              <label key={o.id} className="flex items-start gap-space-xs font-body-sm text-body-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={seleccion.includes(o.id)}
+                  onChange={(e) =>
+                    setSeleccion((prev) => (e.target.checked ? [...prev, o.id] : prev.filter((x) => x !== o.id)))
+                  }
+                />
+                <span>
+                  {o.nombre}
+                  {o.remitido && <em className="text-secondary"> (se remite)</em>}
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-space-sm">
+            <button
+              type="button"
+              onClick={aplicarAnalisis}
+              disabled={aplicando || !hayCambios}
+              className="font-label-lg text-label-lg bg-primary-container hover:bg-primary text-on-primary px-space-md py-2.5 rounded-lg shadow-sm transition-colors disabled:opacity-60"
+            >
+              {aplicando ? "Aplicando..." : "Aplicar cambios"}
+            </button>
+            <span className="font-body-sm text-body-sm text-secondary">
+              Al desmarcar un análisis se elimina su fila; no se puede si ya tiene resultado. Guarda la tabla antes de aplicar.
+            </span>
+          </div>
+        </div>
+      )}
+
       {puedeEditar && (
         <div className="flex flex-wrap items-end gap-space-md">
           <div className="flex flex-col gap-1">
@@ -219,7 +362,26 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
         </span>
       </div>
 
-      <div className="bg-surface-container-lowest rounded-xl shadow-sm overflow-x-auto">
+      {barra.visible && (
+        <div
+          onClick={clicPista}
+          title="Arrastra para ver más columnas"
+          className="relative h-3 rounded-full bg-surface-variant cursor-pointer"
+        >
+          <div
+            onPointerDown={arrastrarBarra}
+            style={{ width: `${barra.ancho}%`, left: `${barra.izq}%` }}
+            className="absolute top-0 h-3 rounded-full bg-secondary hover:bg-primary cursor-grab touch-none"
+          />
+        </div>
+      )}
+
+      {/* contain:inline-size evita que la tabla ensanche la página; la barra de arriba la desplaza */}
+      <div
+        ref={tablaRef}
+        onScroll={medir}
+        className="bg-surface-container-lowest rounded-xl shadow-sm w-full max-w-full overflow-x-auto [contain:inline-size]"
+      >
         <table className="w-full text-left">
           <thead>
             <tr className="bg-surface-container font-label-md text-label-md text-on-surface-variant uppercase">
@@ -240,8 +402,8 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
             )}
             {filas.map((f) => (
               <tr key={f.id_resultado} className="border-t border-surface-variant">
-                <td className="px-space-sm py-2 font-semibold min-w-[150px]">{f.parametro}</td>
-                <td className="px-space-sm py-2 min-w-[150px]">
+                <td className="px-space-sm py-2 font-semibold min-w-[140px]">{f.parametro}</td>
+                <td className="px-space-sm py-2 min-w-[140px]">
                   {f.remitido ? (
                     <span className="font-label-sm text-label-sm bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded font-semibold">
                       Se remite
@@ -250,7 +412,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
                     (f.metodo ?? "—")
                   )}
                 </td>
-                <td className="px-space-sm py-2 min-w-[170px] text-secondary">{f.referencia ?? "N.R."}</td>
+                <td className="px-space-sm py-2 min-w-[150px] text-secondary">{f.referencia ?? "N.R."}</td>
                 <td className="px-space-sm py-2 min-w-[130px]">
                   <input
                     disabled={!puedeEditar}
@@ -261,7 +423,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
                     className={celda}
                   />
                 </td>
-                <td className="px-space-sm py-2 min-w-[170px]">
+                <td className="px-space-sm py-2 min-w-[120px]">
                   <input
                     disabled={!puedeEditar}
                     list="unidades"
@@ -271,7 +433,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
                     className={celda}
                   />
                 </td>
-                <td className="px-space-sm py-2 min-w-[170px]">
+                <td className="px-space-sm py-2 min-w-[160px]">
                   <select
                     disabled={!puedeEditar}
                     value={f.tecnica}
@@ -304,7 +466,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
                     onChange={(e) => cambiar(f.id_resultado, { acreditado: e.target.checked })}
                   />
                 </td>
-                <td className="px-space-sm py-2 min-w-[190px]">
+                <td className="px-space-sm py-2 min-w-[200px]">
                   <input
                     disabled={!puedeEditar}
                     type="datetime-local"
@@ -313,7 +475,7 @@ export function ResultadosForm({ id, rol }: { id: number; rol: Usuario["rol"] })
                     className={celda}
                   />
                 </td>
-                <td className="px-space-sm py-2 min-w-[280px]">
+                <td className="px-space-sm py-2 min-w-[240px]">
                   <div className="flex gap-1">
                     <input
                       disabled={!puedeEditar}

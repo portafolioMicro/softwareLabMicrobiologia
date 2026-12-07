@@ -4,6 +4,8 @@ import * as bcrypt from "bcrypt";
 import { PrismaService } from "../prisma/prisma.service";
 import { LoginDto } from "./dto/login.dto";
 
+const HASH_FALSO = bcrypt.hashSync("no-existe", 10);
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -11,18 +13,16 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  async login(dto: LoginDto) {
+    async login(dto: LoginDto) {
     const usuario = await this.prisma.usuario.findUnique({
       where: { correo: dto.correo.trim().toLowerCase() },
     });
 
-    // Mensaje genérico a propósito: no revelamos si falló el correo o la contraseña
-    if (!usuario || !usuario.activo) {
-      throw new UnauthorizedException("Correo o contraseña incorrectos");
-    }
+    // Siempre se compara contra un hash, exista o no el usuario, para que tarde lo mismo
+    const passwordValida = await bcrypt.compare(dto.password, usuario?.password_hash ?? HASH_FALSO);
 
-    const passwordValida = await bcrypt.compare(dto.password, usuario.password_hash);
-    if (!passwordValida) {
+    // Mensaje genérico a propósito: no revelamos si falló el correo o la contraseña
+    if (!usuario || !usuario.activo || !passwordValida) {
       throw new UnauthorizedException("Correo o contraseña incorrectos");
     }
 

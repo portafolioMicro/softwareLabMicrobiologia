@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import * as bcrypt from "bcrypt";
+import { randomBytes } from "crypto";
 
 const prisma = new PrismaClient();
 
@@ -29,20 +30,22 @@ const analisis = [
 ];
 
 async function main() {
-  const passwordHash = await bcrypt.hash("Admin123!", 10);
-
-  await prisma.usuario.upsert({
-    where: { correo: "admin@unilibre.edu.co" },
-    update: {},
-    create: {
-      nombre_completo: "Administrador de Prueba",
-      correo: "admin@unilibre.edu.co",
-      cargo: "Coordinador de Laboratorio",
-      rol: "Administrador",
-      password_hash: passwordHash,
-      activo: true,
-    },
-  });
+  const correoAdmin = "admin@unilibre.edu.co";
+  const existente = await prisma.usuario.findUnique({ where: { correo: correoAdmin } });
+  if (!existente) {
+    const password = process.env.SEED_ADMIN_PASSWORD ?? randomBytes(9).toString("base64url");
+    await prisma.usuario.create({
+      data: {
+        nombre_completo: "Administrador",
+        correo: correoAdmin,
+        cargo: "Administrador del sistema",
+        rol: "Administrador",
+        password_hash: await bcrypt.hash(password, 10),
+        activo: true,
+      },
+    });
+    console.log(`Administrador creado: ${correoAdmin} · contraseña inicial: ${password}`);
+  }
 
   for (const nombre_categoria of categorias) {
     await prisma.categoria_Matriz.upsert({

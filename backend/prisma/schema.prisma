@@ -31,11 +31,14 @@ model Usuario {
   password_hash   String     @db.VarChar(255)
   activo          Boolean    @default(true)
   fecha_creacion  DateTime   @default(now())
+  
 
   setsRecibidos   Set_Muestra[]              @relation("UsuarioRecepcion")
   resultados      Muestra_Analisis_Resultado[] @relation("UsuarioAnalista")
   informesElaborados      Muestra[] @relation("InformeElabora")
   informesAutorizados     Muestra[] @relation("InformeAutoriza")
+  firma                   String?   @db.Text
+  informesComoLider       Muestra[] @relation("InformeLider")
 
   @@map("usuario")
 }
@@ -104,12 +107,16 @@ model Muestra {
   observaciones_tecnicas  String?   @db.Text
   id_usuario_elabora      Int?
   id_usuario_autoriza     Int?
+  responsable_encargado   String?   @db.VarChar(100)
+  id_usuario_lider        Int?
 
   set                    Set_Muestra @relation(fields: [id_set_muestra], references: [id_set_muestra])
   norma                  Norma       @relation(fields: [id_norma], references: [id_norma])
   resultados             Muestra_Analisis_Resultado[]
   usuarioElabora          Usuario?  @relation("InformeElabora", fields: [id_usuario_elabora], references: [id_usuario])
   usuarioAutoriza         Usuario?  @relation("InformeAutoriza", fields: [id_usuario_autoriza], references: [id_usuario])
+  usuarioLider            Usuario?  @relation("InformeLider", fields: [id_usuario_lider], references: [id_usuario])
+
   
 
   @@map("muestra")

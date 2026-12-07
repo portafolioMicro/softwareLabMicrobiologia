@@ -47,4 +47,13 @@ export class ClientesController {
   remove(@Param("id", ParseIntPipe) id: number) {
     return this.clientesService.remove(id);
   }
+
+    @Get(":id/historial")
+  historial(
+    @Param("id", ParseIntPipe) id: number,
+    @Query("desde") desde?: string,
+    @Query("hasta") hasta?: string,
+  ) {
+    return this.clientesService.historial(id, desde, hasta);
+  }
 }

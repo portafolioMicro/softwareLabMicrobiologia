@@ -78,7 +78,7 @@ export function SetsManager({ estadoInicial = "" }: { estadoInicial?: string }) 
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por código o cliente"
+            placeholder="Buscar por servicio, cliente, muestra o informe"
             className={`${inputClass} pl-10`}
           />
         </div>
@@ -92,7 +92,7 @@ export function SetsManager({ estadoInicial = "" }: { estadoInicial?: string }) 
         </select>
       </div>
 
-      {error && <ErrorBox message={error} />}
+      {error && <ErrorBox message={error} onRetry={() => cargar(search.trim(), estado)} />}
 
       <TableShell
         heads={["Código", "Cliente", "Estado", "Recepción", "Reporte estimado", "Muestras"]}

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useState } from "react";
 import { Icon } from "./icon";
+import { FirmaImg } from "./firma-img";
 import { ErrorBox, Field, errorMessage, inputClass } from "./ui-bits";
 import {
   getSet,
@@ -14,7 +15,11 @@ import {
 } from "@/lib/api";
 import { COLUMNAS, completarCondiciones, type Condiciones } from "@/lib/conteos";
 import { formatFecha } from "@/lib/format";
+import { firmaPorNombre } from "@/lib/firmas";
 import { REMITIDO } from "@/lib/concepto";
+
+// Casillas por muestra en cada microorganismo: la primera es para el resultado y el resto de repuesto
+const FILAS_POR_MUESTRA = 4;
 
 const th = "border border-black px-1 py-1 font-bold bg-neutral-100 text-center align-middle";
 const td = "border border-black px-1 py-1 align-middle";
@@ -35,10 +40,10 @@ function ultimaFecha(m: MuestraItem): string | null {
   return fechas.length ? fechas.sort()[fechas.length - 1] : null;
 }
 
-// Lo que va en la celda de un análisis: el resultado, "R" si se remite y aún no hay, o N.A. si no aplica
+// Lo que va en la primera casilla de un análisis: el resultado, o "R" si se remite y aún no hay
 function celda(m: MuestraItem, analisis: string): string {
   const r = resultadosDe(m).find((x) => x.analisis.nombre_analisis === analisis);
-  if (!r) return "N.A.";
+  if (!r) return "";
   if (r.resultado_final) return r.resultado_final;
   return r.metodo_utilizado === REMITIDO ? "R" : "";
 }
@@ -128,8 +133,9 @@ export function ConteosView({ id }: { id: number }) {
 
   const lotes = [
     ...new Set(set.muestras.flatMap((m) => resultadosDe(m).map((r) => r.lote_medios_cultivo)).filter(Boolean) as string[]),
-  ].join(", ");
+  ].join(" | ");
   const fechaIngreso = set.fecha_hora_recepcion ? fechaLocal(set.fecha_hora_recepcion) : "";
+  const columnasTotal = 7 + COLUMNAS.length;
 
   return (
     <div className="flex flex-col gap-space-md">
@@ -147,8 +153,9 @@ export function ConteosView({ id }: { id: number }) {
             Hoja de conteos · Servicio {set.codigo_set}
           </h1>
           <p className="font-body-md text-body-md text-secondary">
-            Completa los datos generales del análisis. Los resultados de la tabla salen de lo que se digitó en cada muestra
-            y el lote de medios de cultivo, de la pantalla de Resultados.
+            Completa los datos generales del análisis. Los análisis de cada muestra salen sombreados en la hoja, y los
+            resultados y el lote de medios de cultivo vienen de la pantalla de Resultados. Puedes imprimirla antes de
+            analizar para anotar los conteos a mano.
           </p>
         </div>
 
@@ -166,8 +173,8 @@ export function ConteosView({ id }: { id: number }) {
             <Campo etiqueta="Fecha fin de análisis" tipo="date" valor={c.fecha_fin_analisis} onChange={(v) => poner("fecha_fin_analisis", v)} />
             <Campo etiqueta="Temperatura" valor={c.temperatura} onChange={(v) => poner("temperatura", v)} />
             <Campo etiqueta="% Humedad relativa" valor={c.humedad_relativa} onChange={(v) => poner("humedad_relativa", v)} />
-            <Campo etiqueta="Micropipeta" valor={c.micropipeta} onChange={(v) => poner("micropipeta", v)} />
-            <Campo etiqueta="Incubadora" valor={c.incubadora} onChange={(v) => poner("incubadora", v)} />
+            <Campo etiqueta="Micropipeta (puedes poner varias)" valor={c.micropipeta} onChange={(v) => poner("micropipeta", v)} />
+            <Campo etiqueta="Incubadora (puedes poner varias)" valor={c.incubadora} onChange={(v) => poner("incubadora", v)} />
             <div />
             <Campo etiqueta="Analista alimentos" lista="personal" valor={c.analista_alimentos} onChange={(v) => poner("analista_alimentos", v)} />
             <Campo etiqueta="Analista aguas" lista="personal" valor={c.analista_aguas} onChange={(v) => poner("analista_aguas", v)} />
@@ -182,6 +189,9 @@ export function ConteosView({ id }: { id: number }) {
             <Campo etiqueta="Aprueba" lista="personal" valor={c.aprueba} onChange={(v) => poner("aprueba", v)} />
             <Campo etiqueta="Fecha de aprobación" tipo="date" valor={c.fecha_aprobacion} onChange={(v) => poner("fecha_aprobacion", v)} />
           </div>
+          <span className="font-body-sm text-body-sm text-secondary">
+            Si el nombre coincide con un usuario que tiene firma cargada, la firma sale en la hoja.
+          </span>
 
           <datalist id="personal">
             {firmantes.map((f) => (
@@ -251,32 +261,31 @@ export function ConteosView({ id }: { id: number }) {
                 ["Micropipeta:", c.micropipeta],
                 ["Incubadora:", c.incubadora],
               ],
-              [
-                ["Analista alimentos:", c.analista_alimentos],
-                ["Responsable de lectura:", c.responsable_lectura],
-                ["Analista aguas:", c.analista_aguas],
-              ],
             ].map((fila, i) => (
               <tr key={i}>
                 {fila.map(([etiqueta, valor]) => (
-                  <>
-                    <th key={`e-${etiqueta}`} className={`${th} text-left w-[16%]`}>
-                      {etiqueta}
-                    </th>
-                    <td key={`v-${etiqueta}`} className={`${td} w-[17%]`}>
-                      {valor}
-                    </td>
-                  </>
+                  <Fragment key={etiqueta}>
+                    <th className={`${th} text-left w-[16%]`}>{etiqueta}</th>
+                    <td className={`${td} w-[17%]`}>{valor}</td>
+                  </Fragment>
                 ))}
               </tr>
             ))}
+            <tr>
+              <th className={`${th} text-left`}>Analista alimentos:</th>
+              <td colSpan={3} className={td}>
+                {c.analista_alimentos}
+              </td>
+              <th className={`${th} text-left`}>Analista aguas:</th>
+              <td className={td}>{c.analista_aguas}</td>
+            </tr>
           </tbody>
         </table>
 
         <table className="w-full border-collapse mt-1">
           <thead>
             <tr>
-              <th colSpan={7 + COLUMNAS.length} className={th}>
+              <th colSpan={columnasTotal} className={th}>
                 REGISTRO DE RESULTADOS MICROBIOLÓGICOS (Resultados en UFC/g o UFC/mL, o Presencia/Ausencia según el parámetro)
               </th>
             </tr>
@@ -295,51 +304,88 @@ export function ConteosView({ id }: { id: number }) {
               <th className={th}>Observaciones</th>
             </tr>
           </thead>
-          <tbody>
-            {set.muestras.length === 0 && (
+
+          {set.muestras.length === 0 && (
+            <tbody>
               <tr>
-                <td colSpan={7 + COLUMNAS.length} className={`${td} text-center`}>
+                <td colSpan={columnasTotal} className={`${td} text-center`}>
                   Este servicio todavía no tiene muestras.
                 </td>
               </tr>
-            )}
-            {set.muestras.map((m) => {
-              const f = ultimaFecha(m);
-              return (
-                <tr key={m.id_muestra}>
-                  <td className={`${td} text-center`}>{m.codigo_muestra}</td>
-                  <td className={td}>{m.nombre_muestra}</td>
-                  <td className={td}>{m.norma.nombre_norma}</td>
-                  <td className={td}>{f ? fechaLocal(f) : ""}</td>
-                  <td className={td}>{f ? horaLocal(f) : ""}</td>
-                  {COLUMNAS.map((col) => {
-                    const v = celda(m, col.analisis);
-                    return (
-                      <td key={col.titulo} className={`${td} text-center`}>
-                        <Exponente texto={v} />
-                      </td>
-                    );
-                  })}
-                  <td className={td}>{otros(m)}</td>
-                  <td className={td}></td>
-                </tr>
-              );
-            })}
-          </tbody>
+            </tbody>
+          )}
+
+          {/* Cada muestra ocupa FILAS_POR_MUESTRA filas; los análisis que se van a hacer salen sombreados */}
+          {set.muestras.map((m) => {
+            const f = ultimaFecha(m);
+            return (
+              <tbody key={m.id_muestra} className="bloque-muestra">
+                {Array.from({ length: FILAS_POR_MUESTRA }, (_, i) => (
+                  <tr key={i}>
+                    {i === 0 && (
+                      <>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={`${td} text-center`}>
+                          {m.codigo_muestra}
+                        </td>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}>
+                          {m.nombre_muestra}
+                        </td>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}>
+                          {m.norma.nombre_norma}
+                        </td>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}>
+                          {f ? fechaLocal(f) : ""}
+                        </td>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}>
+                          {f ? horaLocal(f) : ""}
+                        </td>
+                      </>
+                    )}
+                    {COLUMNAS.map((col) => {
+                      const aplica = resultadosDe(m).some((x) => x.analisis.nombre_analisis === col.analisis);
+                      return (
+                        <td key={col.titulo} className={`${td} h-[18px] text-center ${aplica ? "bg-neutral-200" : ""}`}>
+                          {aplica && i === 0 ? <Exponente texto={celda(m, col.analisis)} /> : ""}
+                        </td>
+                      );
+                    })}
+                    {i === 0 && (
+                      <>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}>
+                          {otros(m)}
+                        </td>
+                        <td rowSpan={FILAS_POR_MUESTRA} className={td}></td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
         </table>
+
+        <div className="border border-black border-t-0 px-1 py-0.5">
+          Casillas sombreadas: análisis que se van a realizar en cada muestra (la primera casilla es para el resultado y
+          las demás, de repuesto). R: se remite a otro laboratorio.
+        </div>
 
         <table className="w-full border-collapse mt-1">
           <thead>
             <tr>
-              <th colSpan={2} className={th}>
+              <th colSpan={4} className={th}>
                 INFORMACIÓN COMPLEMENTARIA
               </th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th className={`${th} text-left w-[22%]`}>Lote interno de medios de cultivo:</th>
-              <td className={td}>{lotes}</td>
+              <th className={`${th} text-left w-[18%]`}>Lote interno de medios de cultivo:</th>
+              <td className={`${td} w-[32%]`}>{lotes}</td>
+              <th className={`${th} text-left w-[16%]`}>Responsable de lectura:</th>
+              <td className={`${td} text-center align-bottom h-16`}>
+                <FirmaImg src={firmaPorNombre(c.responsable_lectura, firmantes)} />
+                <div>{c.responsable_lectura}</div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -359,8 +405,9 @@ export function ConteosView({ id }: { id: number }) {
           </thead>
           <tbody>
             <tr>
-              <td className={`${td} h-14 align-bottom`}>
+              <td className={`${td} align-bottom`}>
                 <div className="font-bold">Revisa:</div>
+                <FirmaImg src={firmaPorNombre(c.revisa, firmantes)} />
                 <div>{c.revisa}</div>
               </td>
               <td className={`${td} align-bottom`}>
@@ -369,6 +416,7 @@ export function ConteosView({ id }: { id: number }) {
               </td>
               <td className={`${td} align-bottom`}>
                 <div className="font-bold">Aprueba:</div>
+                <FirmaImg src={firmaPorNombre(c.aprueba, firmantes)} />
                 <div>{c.aprueba}</div>
               </td>
               <td className={`${td} align-bottom`}>

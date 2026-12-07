@@ -14,6 +14,7 @@ import {
   MaxLength,
   ValidateNested,
   Matches,
+  ArrayUnique,
 } from "class-validator";
 
 export class CreateSetDto {
@@ -66,6 +67,9 @@ export class CreateMuestraDto {
   @IsOptional() @IsString() @MaxLength(100)
   proveedor_manipulador?: string | null;
 
+  @IsOptional() @IsString() @MaxLength(100)
+  responsable_encargado?: string | null;
+
   @IsOptional() @IsString() @MaxLength(30)
   cantidad?: string | null;
 
@@ -97,10 +101,17 @@ export class CreateMuestraDto {
 
   @IsOptional() @IsString() @MaxLength(50)
   estado_fisico?: string | null; // "Estado del envase" en el formato F-31
+
+    // Análisis de la norma que se van a hacer; si no viene, se generan todos
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  analisis_ids?: number[];
 }
 
 // La norma no se cambia después de crear la muestra (sus resultados ya se generaron con esa norma)
-export class UpdateMuestraDto extends PartialType(OmitType(CreateMuestraDto, ["id_norma"] as const)) {}
+export class UpdateMuestraDto extends PartialType(OmitType(CreateMuestraDto, ["id_norma", "analisis_ids"] as const)) {}
 
 /* ---------- Resultados (formatos F-11 y F-12) ---------- */
 
@@ -159,4 +170,14 @@ export class GuardarInformeDto {
 
   @IsOptional() @IsDateString()
   fecha_emision?: string | null;
+
+  @IsOptional() @IsInt()
+  id_usuario_lider?: number | null;
+}
+
+export class ActualizarAnalisisDto {
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  analisis_ids: number[];
 }

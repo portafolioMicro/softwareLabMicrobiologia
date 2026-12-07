@@ -295,3 +295,9 @@ export const contactInfo = {
 export const whatsappFloatHref = "https://wa.me/573205748019"; // TODO: número real de asesoría
 
 export const portfolioPdfUrl = "/portafolio-servicios.pdf"; // TODO: subir el PDF real a /public
+
+export const socialLinks = {
+  instagramLab: "https://www.instagram.com/labmicrobiologiaulp",
+  instagramUniversidad: "https://www.instagram.com/unilibrepereira?hvrq=MWhremtkbzlzejN4ZQ==", // pegar aquí el enlace de Instagram de la Universidad cuando lo confirmen
+  privacyUrl: "https://share.google/O06wWZWDJZAULJWM7", // pegar aquí el enlace a la política de tratamiento de datos de la Universidad
+};

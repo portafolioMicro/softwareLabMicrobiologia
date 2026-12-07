@@ -41,22 +41,36 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...options,
-    credentials: "include", // para que viaje la cookie httpOnly
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
+const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  if (!res.ok) {
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const lectura = !options.method || options.method.toUpperCase() === "GET";
+  const intentos = lectura ? 2 : 1; // solo las lecturas se reintentan
+  let ultimo = new ApiError("Ocurrió un error inesperado", 0);
+
+  for (let i = 0; i < intentos; i++) {
+    if (i > 0) await pausa(700);
+    let res: Response;
+    try {
+      res = await fetch(`${API_URL}${path}`, {
+        ...options,
+        credentials: "include", // para que viaje la cookie httpOnly
+        headers: { "Content-Type": "application/json", ...options.headers },
+      });
+    } catch {
+      ultimo = new ApiError("No se pudo conectar con el servidor. Verifica que esté encendido", 0);
+      continue;
+    }
+    if (res.ok) return res.json() as Promise<T>;
+
     const data = await res.json().catch(() => null);
     const message = Array.isArray(data?.message)
       ? data.message.join(". ")
       : (data?.message ?? "Ocurrió un error inesperado");
-    throw new ApiError(message, res.status);
+    ultimo = new ApiError(message, res.status);
+    if (res.status < 500) break; // 400, 401, 403... no se reintentan
   }
-
-  return res.json() as Promise<T>;
+  throw ultimo;
 }
 
 /* ---------- Auth ---------- */
@@ -224,6 +238,7 @@ export interface MuestraItem {
   fecha_produccion: string | null;
   fecha_vencimiento: string | null;
   estado_fisico: string | null;
+  responsable_encargado: string | null;
   norma: { id_norma: number; nombre_norma: string };
   _count: { resultados: number };
   resultados?: {
@@ -284,6 +299,8 @@ export interface MuestraInput {
   fecha_produccion: string | null;
   fecha_vencimiento: string | null;
   estado_fisico: string | null;
+  responsable_encargado: string | null;
+  analisis_ids?: number[];
 }
 
 export function listSets(search = "", estado = ""): Promise<SetResumen[]> {
@@ -346,7 +363,16 @@ export interface ResultadosMuestra {
   nombre_muestra: string;
   tipo_matriz: string | null;
   lote: string | null;
-  norma: { id_norma: number; nombre_norma: string };
+  norma: {
+    id_norma: number;
+    nombre_norma: string;
+    analisis: {
+      id_analisis: number;
+      tecnica_defecto: string | null;
+      valor_referencia_defecto: string | null;
+      analisis: { nombre_analisis: string };
+    }[];
+  };
   set: {
     id_set_muestra: number;
     codigo_set: string;
@@ -390,9 +416,10 @@ export interface Firmante {
   nombre_completo: string;
   cargo: string | null;
   rol: Usuario["rol"];
+  firma: string | null;
 }
 
-type UsuarioFirma = { id_usuario: number; nombre_completo: string; cargo: string | null };
+type UsuarioFirma = { id_usuario: number; nombre_completo: string; cargo: string | null; firma: string | null };
 
 export interface InformeMuestra {
   id_muestra: number;
@@ -410,6 +437,7 @@ export interface InformeMuestra {
   observaciones_tecnicas: string | null;
   usuarioElabora: UsuarioFirma | null;
   usuarioAutoriza: UsuarioFirma | null;
+  usuarioLider: UsuarioFirma | null;
   norma: { id_norma: number; nombre_norma: string };
   set: {
     id_set_muestra: number;
@@ -430,6 +458,7 @@ export interface InformeInput {
   id_usuario_elabora?: number | null;
   id_usuario_autoriza: number | null;
   fecha_emision: string | null;
+  id_usuario_lider?: number | null;
 }
 
 export function getInforme(idMuestra: number): Promise<InformeMuestra> {
@@ -457,6 +486,7 @@ export interface UsuarioAdmin {
   rol: Usuario["rol"];
   activo: boolean;
   fecha_creacion: string;
+  firma: string | null;
 }
 
 export interface UsuarioCrear {
@@ -537,3 +567,48 @@ export interface Resumen {
 export function getResumen(): Promise<Resumen> {
   return apiFetch<Resumen>(`/resumen`);
 }
+
+export function saveFirma(id: number, firma: string | null): Promise<UsuarioAdmin> {
+  return apiFetch<UsuarioAdmin>(`/usuarios/${id}/firma`, {
+    method: "PUT",
+    body: JSON.stringify({ firma }),
+  });
+}
+
+export function saveAnalisis(idMuestra: number, analisisIds: number[]): Promise<ResultadosMuestra> {
+  return apiFetch<ResultadosMuestra>(`/muestras/${idMuestra}/analisis`, {
+    method: "PUT",
+    body: JSON.stringify({ analisis_ids: analisisIds }),
+  });
+}
+
+/* ---------- Historial del cliente ---------- */
+
+export interface HistorialCliente {
+  cliente: Cliente;
+  sets: {
+    id_set_muestra: number;
+    codigo_set: string;
+    estado_set: EstadoSet;
+    fecha_hora_recepcion: string | null;
+    causa_analisis: string | null;
+    muestras: {
+      id_muestra: number;
+      codigo_muestra: string;
+      nombre_muestra: string;
+      numero_informe: string | null;
+      fecha_emision: string | null;
+      norma: { nombre_norma: string };
+      resultados: { resultado_final: string | null; metodo_utilizado: string | null }[];
+    }[];
+  }[];
+}
+
+export function getHistorialCliente(id: number, desde = "", hasta = ""): Promise<HistorialCliente> {
+  const p = new URLSearchParams();
+  if (desde) p.set("desde", desde);
+  if (hasta) p.set("hasta", hasta);
+  const qs = p.toString();
+  return apiFetch<HistorialCliente>(`/clientes/${id}/historial${qs ? `?${qs}` : ""}`);
+}
+
