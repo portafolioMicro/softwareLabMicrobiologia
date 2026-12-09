@@ -1,8 +1,12 @@
 node_modules/
-.env
-.env.local
 .next/
 dist/
 *.log
+logs/
 respaldos/
+*.backup
+pgpass.conf
+.env
+.env.local
 .env.*
+!.env.example
